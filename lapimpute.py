@@ -35,7 +35,7 @@ LOGGER_NAME = "lapimpute"
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Graph-JEPA pipeline with auxiliary binary loss to boost AUC.")
+    parser = argparse.ArgumentParser(description="LapImpute for graph node feature imputation with an auxiliary binary loss.")
     parser.add_argument("--dataset", type=str, default="Cora")
     parser.add_argument("--device", type=str, default="cuda:0")
     parser.add_argument("--epochs", type=int, default=300)
@@ -623,7 +623,6 @@ def run(args: argparse.Namespace, logger: logging.Logger) -> None:
 
             bin_mask = mask_group & ((target == 0) | (target == 1))
             if bin_mask.any() and args.aux_bce_weight > 0:
-                # clamp logits before sigmoid to avoid extreme gradients
                 logits = pred_logits[bin_mask]
                 target_bin = target[bin_mask]
                 bce_loss = F.binary_cross_entropy_with_logits(logits, target_bin)
@@ -648,20 +647,13 @@ def run(args: argparse.Namespace, logger: logging.Logger) -> None:
                 update_missing_entries(train_x, pred_eval, bundle, train_mask, args.impute_alpha)
 
         metrics = evaluate_predictions(gcn_pred_all, cls_pred_all, original_x, val_mask, test_mask)
-        # Monitor how far the iteratively updated train_x has moved away
-        # from the initial KNN-imputed features. This helps to quantify
-        # the actual impact of the EM-style updates.
-        with torch.no_grad():
-            mean_update = (train_x.detach().cpu() - initial_gt).abs().mean().item()
         logger.info(
-            "Epoch %03d | Val MAE %.4f RMSE %.4f AUC %.4f RecallNZ %.4f | "
-            "mean|train_x-initial_gt| %.6f | Time %.2fs",
+            "Epoch %03d | Val MAE %.4f RMSE %.4f AUC %.4f RecallNZ %.4f | Time %.2fs",
             epoch,
             metrics["val_mae"],
             metrics["val_rmse"],
             metrics["val_auc"],
             metrics["val_recall_non_zero"],
-            mean_update,
             time.time() - epoch_start,
         )
 
@@ -747,7 +739,7 @@ def main() -> None:
     args = parse_args()
     setup_signal_handlers()
     logger = build_logger(args)
-    logger.info("Starting JEPA+AUC pipeline with args: %s", args)
+    logger.info("Starting LapImpute with args: %s", args)
     run(args, logger)
 
 

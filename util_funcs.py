@@ -580,56 +580,5 @@ def log_tail_quantile_errors(errors: np.ndarray, epoch: int, logger=None):
     else:
         print(line)
 
-def find_best_threshold(scores: torch.Tensor,
-                        labels: torch.Tensor,
-                        mode: str = "acc") -> tuple[torch.Tensor, torch.Tensor]:
-    """
-    Given scores in [0, 1] and binary labels, scan thresholds in [0.0, 1.0]
-    (101 points) and find the threshold that maximizes the chosen metric.
-
-    Args:
-      - scores: torch.Tensor, shape=(N,), continuous prediction scores, expected clamped to [0, 1].
-      - labels: torch.Tensor, shape=(N,), binary 0/1 labels; will be rounded for safety.
-      - mode: str, "acc" or "precision":
-          * "acc": maximize Accuracy = (preds == labels).mean()
-          * "precision": maximize Precision(1) = TP / (TP + FP)
-
-    Returns:
-      - best_thresh: torch.Tensor, threshold that maximizes the chosen metric.
-      - best_metric: torch.Tensor, the maximum value of the chosen metric.
-    """
-    labels = labels.detach().clone().round().float()
-    scores = scores.detach().clone()
-    device = scores.device
-
-    thresholds = torch.linspace(0.0, 1.0, steps=101, device=device)
-    best_thresh = torch.tensor(0.0, device=device)
-    best_metric = torch.tensor(0.0, device=device)
-
-    for t in thresholds:
-        preds = (scores >= t).float()  # 0/1 predictions
-
-        if mode == "acc":
-            # Accuracy = (TP + TN) / N
-            metric_val = (preds == labels).float().mean()
-
-        elif mode == "precision":
-            # Precision(1) = TP / (TP + FP)
-            pred_positives = preds.sum()  # TP + FP
-            if pred_positives.item() == 0:
-                metric_val = torch.tensor(0.0, device=device)
-            else:
-                true_positive = (preds * labels).sum()
-                metric_val = true_positive / pred_positives
-
-        else:
-            raise ValueError(f"Unsupported mode: {mode}. Use 'acc' or 'precision'.")
-
-        if metric_val > best_metric:
-            best_metric = metric_val
-            best_thresh = t
-
-    return best_thresh, best_metric
-
 def l2_norm(grads):
     return torch.sqrt(sum((g.detach()**2).sum() for g in grads if g is not None))
