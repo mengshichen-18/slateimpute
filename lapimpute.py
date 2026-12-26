@@ -516,46 +516,6 @@ def evaluate_predictions(
     }
 
 
-def select_tracked_cells(
-    original_x: torch.Tensor, val_mask: torch.Tensor, test_mask: torch.Tensor, max_cells: int = 10
-) -> list[tuple[int, int]]:
-    tracked: list[tuple[int, int]] = []
-
-    def _add_from(mask: torch.Tensor, limit: int) -> None:
-        if limit <= 0:
-            return
-        coords = torch.nonzero(mask, as_tuple=False)
-        if coords.numel() == 0:
-            return
-        step = max(1, coords.size(0) // max(1, limit))
-        for coord in coords[::step][:limit]:
-            cell = (int(coord[0]), int(coord[1]))
-            if cell not in tracked:
-                tracked.append(cell)
-
-    half = max_cells // 2
-    _add_from(val_mask & (original_x == 1), half)
-    _add_from(test_mask & (original_x == 1), max_cells - len(tracked))
-    if len(tracked) < max_cells:
-        _add_from(val_mask, max_cells - len(tracked))
-    if len(tracked) < max_cells:
-        _add_from(test_mask, max_cells - len(tracked))
-    return tracked[:max_cells]
-
-
-def format_tracked_cells(
-    pred_cpu: torch.Tensor, cls_prob_cpu: torch.Tensor, original_x: torch.Tensor, cells: list[tuple[int, int]]
-) -> list[str]:
-    formatted: list[str] = []
-    for row, col in cells:
-        if row >= pred_cpu.size(0) or col >= pred_cpu.size(1):
-            continue
-        formatted.append(
-            f"({row},{col}) gt={original_x[row, col]:.0f} reg={pred_cpu[row, col]:.3f} prob={cls_prob_cpu[row, col]:.3f}"
-        )
-    return formatted
-
-
 def save_artifacts(
     args: argparse.Namespace,
     train_x_snapshot: torch.Tensor,
@@ -592,11 +552,6 @@ def run(args: argparse.Namespace, logger: logging.Logger) -> None:
     data = data.clone()
     original_x = data.x.float().cpu()
     train_mask, val_mask, test_mask = create_random_masks(original_x, args.mr)
-    tracked_cells = select_tracked_cells(original_x, val_mask, test_mask, max_cells=10)
-    if tracked_cells:
-        logger.info("Tracking %d cells (row, col): %s", len(tracked_cells), tracked_cells)
-    else:
-        logger.info("No cells selected for tracking (masks might be empty).")
     train_x_cpu = original_x.clone()
     train_x_cpu[~train_mask] = float("nan")
     train_x_cpu = knn_impute_aknn(train_x_cpu)
@@ -700,25 +655,15 @@ def run(args: argparse.Namespace, logger: logging.Logger) -> None:
             mean_update = (train_x.detach().cpu() - initial_gt).abs().mean().item()
         logger.info(
             "Epoch %03d | Val MAE %.4f RMSE %.4f AUC %.4f RecallNZ %.4f | "
-            "Test MAE %.4f RMSE %.4f AUC %.4f RecallNZ %.4f | mean|train_x-initial_gt| %.6f | Time %.2fs",
+            "mean|train_x-initial_gt| %.6f | Time %.2fs",
             epoch,
             metrics["val_mae"],
             metrics["val_rmse"],
             metrics["val_auc"],
             metrics["val_recall_non_zero"],
-            metrics["test_mae"],
-            metrics["test_rmse"],
-            metrics["test_auc"],
-            metrics["test_recall_non_zero"],
             mean_update,
             time.time() - epoch_start,
         )
-
-        if tracked_cells:
-            pred_cpu = gcn_pred_all.detach().cpu().clamp(0.0, 1.0)
-            cls_prob_cpu = torch.sigmoid(cls_pred_all.detach()).cpu().clamp(0.0, 1.0)
-            tracked_str = ", ".join(format_tracked_cells(pred_cpu, cls_prob_cpu, original_x, tracked_cells))
-            logger.info("Tracked cells (row,col -> gt/reg/prob): %s", tracked_str)
 
         mae_improved = False
         auc_improved = False

@@ -16,7 +16,7 @@ Key files and folders:
 - `lapimpute.sh`: shell script to run LapImpute across multiple datasets.
 - `util_funcs.py`: utility functions for dataset loading, k-NN
   imputation, similarity computation, evaluation metrics, and plotting.
-- `data/`: root directory for graph datasets (created by you).
+- `data/`: root directory for graph datasets, including the Cornell raw files.
 - `logs/`: log files from LapImpute runs.
 
 Environment
@@ -35,9 +35,8 @@ Other Python dependencies:
 - `scikit-learn`
 - `matplotlib`
 - `hnswlib`
-- `torch_sparse`
-- `torch_scatter`
-- `torch_geometric` datasets and utilities
+- `torch-cluster` for k-NN graph construction
+- `torch-sparse` and `torch-scatter`
 
 Example conda setup (adapt the environment name, versions, and CUDA build
 to your system):
@@ -46,11 +45,12 @@ to your system):
 conda create -n lapimpute python=3.9
 conda activate lapimpute
 
-# Install PyTorch (choose the correct CUDA build for your GPU/driver)
-pip install torch==2.0.1+cu117 torchvision torchaudio --index-url https://download.pytorch.org/whl/cu117
+# Install PyTorch for CUDA 11.7
+pip install torch==2.0.1+cu117 --index-url https://download.pytorch.org/whl/cu117
 
-# Install PyG and related packages; see https://pytorch-geometric.readthedocs.io
-pip install torch-geometric==2.6.1 torch-sparse torch-scatter
+# Install PyG and extensions built for PyTorch 2.0 and CUDA 11.7
+pip install torch-geometric==2.6.1
+pip install --only-binary=:all: torch-cluster torch-sparse torch-scatter -f https://data.pyg.org/whl/torch-2.0.0+cu117.html
 
 # Other dependencies
 pip install numpy scipy scikit-learn matplotlib hnswlib
@@ -70,9 +70,15 @@ in the usual PyTorch Geometric layout. Examples include:
 Most datasets are downloaded automatically by `torch_geometric` the
 first time they are requested, using the root paths in `util_funcs.py`
 (`./data` and `./data/hetero`).
+The Cornell raw files are included, and PyTorch Geometric processes them
+on first use.
 
 Running LapImpute
 -----------------
+
+This release provides a runnable LapImpute example under entry-wise
+missing completely at random (MCAR). The masked entries are divided
+between validation and test with equal probability.
 
 From this directory, after activating your Python environment:
 
@@ -91,7 +97,8 @@ python -u lapimpute.py --dataset Cora --mr 0.6 --group_size 10
 
 During training, logs are written into `logs/`, and intermediate
 artifacts such as filled features and sparse adjacency matrices are
-stored in `features/` and `data/` subdirectories created on demand.
+stored in `features/`. The logs show validation metrics by epoch and
+include test metrics in the final summary for the validation-selected epochs.
 
 Reproducibility tips
 --------------------
